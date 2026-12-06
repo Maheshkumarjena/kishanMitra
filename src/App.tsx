@@ -280,109 +280,71 @@ function Dashboard({ t }: { t: (key: string) => string }) {
 
 function ConnectDevicePage() {
   const esp32 = useESP32();
-  const modelReady =
-    esp32.status === "connected" &&
-    esp32.device?.modelLoaded === true &&
-    esp32.device.inferenceReady === true;
-  const connected = esp32.status === "connected" || esp32.status === "model-not-ready";
-  const statusLabel =
-    esp32.status === "checking"
-      ? "Checking"
-      : connected
-        ? "Connected"
-        : "Disconnected";
-  const readinessLabel =
-    esp32.status === "checking"
-      ? "Checking"
-      : modelReady
-        ? "Model ready"
-        : esp32.status === "model-not-ready"
-          ? "Model not ready"
-          : esp32.status === "connected"
-            ? "Status unavailable"
-            : "Disconnected";
+  const statusLabel = esp32.status === "checking"
+    ? "Checking"
+    : esp32.online
+      ? "Connected"
+      : "Disconnected";
+  const device = esp32.device;
 
   return (
     <div className="module-page">
       <PageHeading
-        eyebrow="LOCAL EDGE DEVICE"
+        eyebrow="DEVICE CONNECTIVITY"
         title="Connect Device"
-        subtitle="Connect to the ESP32-S3 hotspot for fast, on-device leaf diagnosis."
+        subtitle="The ESP32 reports its connection and firmware status to the Kisan Mitra backend."
       />
       <div className="device-page-layout">
         <section className="panel device-status-card">
           <div className="device-status-header">
             <span className="device-illustration"><Wifi size={24} /></span>
             <div>
-              <span className="eyebrow">ESP32-S3-N16R8</span>
+              <span className="eyebrow">{device?.deviceId ?? "KM-ESP32-001"}</span>
               <h2>{statusLabel}</h2>
             </div>
-            <span className={`device-status-badge ${modelReady ? "connected" : ""}`}>{readinessLabel}</span>
+            <span className={`device-status-badge ${esp32.online ? "connected" : ""}`}>
+              {esp32.status === "checking" ? "Checking" : esp32.online ? "Online" : "Offline"}
+            </span>
           </div>
 
           <div className="device-details-grid">
-            <div><span>Network</span><strong>{esp32.device?.ssid ?? "KISAN_MITRA_ESP32"}</strong></div>
-            <div><span>IP address</span><strong>{esp32.ipAddress}</strong></div>
-            <div><span>Local model</span><strong>{esp32.device ? (esp32.device.modelLoaded ? "Loaded" : "Not loaded") : "Unknown"}</strong></div>
-            <div><span>Firmware</span><strong>{esp32.device?.firmwareVersion ?? "Unknown"}</strong></div>
-            <div><span>Connection</span><strong>Wi-Fi hotspot</strong></div>
-            <div className="inference-detail">
-              <span>Inference</span>
-              <strong>{modelReady ? "Ready" : "Unavailable"}</strong>
-              <small>
-                {modelReady
-                  ? "Leaf diagnosis will run locally on the ESP32."
-                  : esp32.status === "model-not-ready"
-                    ? "Load the model on the ESP32 to enable local diagnosis."
-                    : "Connect to the ESP32 and check its model status to enable local diagnosis."}
-              </small>
-            </div>
+            <div><span>Hardware</span><strong>{device?.hardware ?? "ESP32-S3 N16R8"}</strong></div>
+            <div><span>Firmware version</span><strong>{device?.firmwareVersion ?? "Unknown"}</strong></div>
+            <div><span>Model version</span><strong>{device?.modelVersion ?? "Unknown"}</strong></div>
+            <div><span>Model loaded</span><strong>{device ? (device.modelLoaded ? "Yes" : "No") : "Unknown"}</strong></div>
+            <div><span>Inference readiness</span><strong>{device ? (device.inferenceReady ? "Ready" : "Not ready") : "Unknown"}</strong></div>
+            <div><span>Last heartbeat</span><strong>{device?.lastSeen ? new Date(device.lastSeen).toLocaleString() : "Never received"}</strong></div>
+            <div><span>Wi-Fi RSSI</span><strong>{device?.rssi === null || device?.rssi === undefined ? "Unknown" : `${device.rssi} dBm`}</strong></div>
           </div>
 
           {esp32.error && <div className="error-banner" role="alert">{esp32.error}</div>}
-          <label className="input-wrap device-ip-field">
-            <span>Device IP address</span>
-            <input
-              value={esp32.ipAddress}
-              onChange={(event) => esp32.setIpAddress(event.target.value)}
-              placeholder="192.168.4.1"
-              inputMode="decimal"
-            />
-          </label>
-          <div className="device-actions">
-            <button type="button" className="button button-primary" onClick={() => void esp32.connect()} disabled={esp32.status === "checking"}>
-              {esp32.status === "checking" ? <LoaderCircle className="spin" size={16} /> : <Wifi size={16} />}
-              {esp32.status === "checking" ? "Checking…" : "Test connection"}
-            </button>
-            {esp32.status !== "disconnected" && (
-              <button type="button" className="button button-outline" onClick={esp32.disconnect}>
-                <X size={16} /> Disconnect
-              </button>
-            )}
+          <div className="config-notice" role="status">
+            <Wifi size={16} />
+            <span>Status refreshes every 5 seconds. The backend marks the device offline when its last heartbeat is 90 seconds old.</span>
           </div>
         </section>
 
         <aside className="device-guide">
           <div className="panel">
             <span className="aside-icon"><CircleHelp size={19} /></span>
-            <h3>First-time connection</h3>
+            <h3>Heartbeat setup</h3>
             <ol>
-              <li>Turn on the ESP32-S3 and wait for its Wi-Fi hotspot.</li>
-              <li>Join <strong>KISAN_MITRA_ESP32</strong> on your phone.</li>
-              <li>Confirm the address is <strong>192.168.4.1</strong>.</li>
-              <li>Test the connection before starting a diagnosis.</li>
+              <li>Configure the ESP32 with the mobile hotspot Wi-Fi credentials.</li>
+              <li>Set its backend URL to the deployed Kisan Mitra site.</li>
+              <li>Set the same device token in firmware and the server environment.</li>
+              <li>The firmware posts an authenticated heartbeat every 30 seconds.</li>
             </ol>
           </div>
           <div className="privacy-card">
             <ShieldCheck size={18} />
             <div>
-              <strong>How fallback works</strong>
-              <p>Local ESP32 inference runs first. If it is unavailable or below the calibrated confidence threshold, you can send the image to your configured secure backend AI fallback.</p>
+              <strong>AI availability</strong>
+              <p>OpenAI features are enabled only while the backend sees a fresh ESP32 heartbeat. Images are sent to the Next.js API for OpenAI analysis, never to the ESP32.</p>
             </div>
           </div>
           <div className="config-notice">
             <Wifi size={16} />
-            <span>HTTPS pages may be blocked from calling HTTP devices. Capacitor native networking is recommended for Android and iOS testing.</span>
+            <span>Prototype limitation: Vercel instances do not share this in-memory heartbeat status. Restarts or separate instances can report the device offline.</span>
           </div>
         </aside>
       </div>
@@ -419,7 +381,7 @@ function DiagnosePage({ t }: { t: (key: string) => string }) {
 
   return (
     <div className="module-page">
-      <PageHeading eyebrow="CROP CARE · PRELIMINARY GUIDANCE" title={t("diagnosisTitle")} subtitle="Take a clear photo of the affected leaf. Mitra will help you look for possible issues." action={<span className="trust-note"><ShieldCheck size={16} /> Private to your session</span>} />
+      <PageHeading eyebrow="CROP CARE · PRELIMINARY GUIDANCE" title={t("diagnosisTitle")} subtitle="Take a clear photo of the affected leaf. Mitra will help you look for possible issues." action={<span className="trust-note"><ShieldCheck size={16} /> Sent to OpenAI via the backend</span>} />
       <div className="diagnose-layout">
         <section className="panel diagnose-panel">
           <div className="step-heading"><span className="step-number">01</span><div><h2>Add a leaf photo</h2><p>Use a well-lit photo. Try to keep the leaf in focus.</p></div></div>
@@ -444,41 +406,32 @@ function DiagnosePage({ t }: { t: (key: string) => string }) {
             </div>
           )}
           <div className="field-note"><ShieldCheck size={15} /> A diagnosis is a starting point, not a substitute for local expert advice.</div>
-          <div className="step-heading source-heading"><span className="step-number">02</span><div><h2>Diagnosis source</h2><p>ESP32 runs locally first. Cloud AI is offered only as fallback.</p></div></div>
+          <div className="step-heading source-heading"><span className="step-number">02</span><div><h2>Diagnosis availability</h2><p>OpenAI diagnosis is enabled only while the ESP32 is online.</p></div></div>
           <div className="diagnosis-source-card">
-            <span className={`connection-dot ${esp32.status === "connected" ? "connected" : ""}`} />
-            <div><strong>{esp32.status === "connected" ? "ESP32 connected" : esp32.status === "checking" ? "Checking ESP32…" : "ESP32 unavailable"}</strong><span>{esp32.device?.ssid ?? "KISAN_MITRA_ESP32"} · {esp32.ipAddress}</span></div>
+            <span className={`connection-dot ${esp32.online ? "connected" : ""}`} />
+            <div><strong>{esp32.status === "connected" ? "ESP32 Connected" : esp32.status === "checking" ? "Checking ESP32…" : "ESP32 Disconnected"}</strong><span>{esp32.device?.deviceId ?? "KM-ESP32-001"} · {esp32.device?.firmwareVersion ?? "Firmware unknown"}</span></div>
             <Link to="/connect-device" className="text-button">Manage <ArrowRight size={13} /></Link>
           </div>
 
+          {!esp32.online && (
+            <div className="error-banner" role="status">
+              AI diagnosis is disabled until the backend receives a fresh ESP32 heartbeat.
+            </div>
+          )}
           {diagnosis.error && <div className="error-banner" role="alert">{diagnosis.error}</div>}
-          {diagnosis.phase !== "idle" && diagnosis.phase !== "complete" && (
+          {diagnosis.phase === "openai-running" && (
             <div className="processing-box">
               <LoaderCircle size={18} className="spin" />
               <div>
-                <strong>{diagnosis.phase === "checking-device" ? "Checking ESP32 device" : diagnosis.phase === "diagnosing-local" ? "Running local model" : "Analyzing with cloud AI"}</strong>
-                <span>{diagnosis.progress === null ? "Waiting for the secure cloud response…" : `Image transfer ${diagnosis.progress}%`}</span>
+                <strong>Analyzing with OpenAI</strong>
+                <span>The image is sent to the Next.js API, not to the ESP32.</span>
               </div>
-              {diagnosis.progress !== null && <div className="progress-track"><span style={{ width: `${diagnosis.progress}%` }} /></div>}
             </div>
           )}
 
-          {diagnosis.fallbackReason && (
-            <div className="fallback-card">
-              <ShieldCheck size={18} />
-              <div>
-                <strong>{diagnosis.fallbackReason === "low-confidence" ? "Local result was inconclusive" : "ESP32 diagnosis is unavailable"}</strong>
-                <p>{diagnosis.fallbackReason === "low-confidence" ? `The local confidence${diagnosis.fallbackConfidence === undefined ? "" : ` (${Math.round(diagnosis.fallbackConfidence * 100)}%)`} did not reach the 75% working threshold.` : "The device could not be reached or its model was not ready."}</p>
-              </div>
-              <button type="button" className="button button-primary" onClick={() => image && void diagnosis.diagnoseInCloud(image)} disabled={diagnosis.phase === "cloud-running"}>
-                <ShieldCheck size={15} /> Use cloud fallback
-              </button>
-            </div>
-          )}
-
-          <button type="button" className="button button-primary diagnose-submit" onClick={() => void runDiagnosis()} disabled={!image || diagnosis.phase === "checking-device" || diagnosis.phase === "diagnosing-local" || diagnosis.phase === "cloud-running"}>
-            {diagnosis.phase === "checking-device" || diagnosis.phase === "diagnosing-local" ? <LoaderCircle className="spin" size={17} /> : <FlaskConical size={17} />}
-            {diagnosis.phase === "checking-device" || diagnosis.phase === "diagnosing-local" ? "Working…" : "Check this leaf"}
+          <button type="button" className="button button-primary diagnose-submit" onClick={() => void runDiagnosis()} disabled={!image || !esp32.online || diagnosis.phase === "openai-running"}>
+            {diagnosis.phase === "openai-running" ? <LoaderCircle className="spin" size={17} /> : <FlaskConical size={17} />}
+            {diagnosis.phase === "openai-running" ? "Analyzing…" : "Analyze with OpenAI"}
             <ArrowRight size={16} />
           </button>
           {diagnosis.result && <DiagnosisResultCard result={diagnosis.result} onRetry={() => { diagnosis.reset(); setImage(null); }} />}
@@ -498,7 +451,7 @@ function DiagnosisResultCard({ result, onRetry }: { result: UnifiedDiagnosisResu
       <div className="result-top">
         <span className="result-check"><Check size={18} /></span>
         <div>
-          <span className="eyebrow">PRELIMINARY RESULT · {result.source === "esp32" ? "ESP32" : "CLOUD AI"}</span>
+          <span className="eyebrow">PRELIMINARY RESULT · OPENAI</span>
           <h3>{result.crop} · {result.disease}</h3>
         </div>
         {result.confidence !== null && <span className="confidence">{Math.round(result.confidence * 100)}% confidence</span>}
@@ -506,10 +459,9 @@ function DiagnosisResultCard({ result, onRetry }: { result: UnifiedDiagnosisResu
       <div className="result-columns">
         {result.explanation && <div><strong>What the assessment suggests</strong><p>{result.explanation}</p></div>}
         {result.recommendation && <div><strong>Recommended next steps</strong><p>{result.recommendation}</p></div>}
-        {!result.explanation && result.source === "esp32" && <div><strong>Model result</strong><p>The on-device model identified this condition. Confirm with a local agriculture expert before treatment.</p></div>}
       </div>
       {result.modelVersion && <p className="data-note">Model version {result.modelVersion}</p>}
-      {result.source === "openai" && <p className="data-note">OpenAI qualitative assessment — not a calibrated percentage.</p>}
+      <p className="data-note">OpenAI qualitative assessment — not a calibrated percentage.</p>
       <div className="result-foot">
         <span>Not a confirmed diagnosis. Please verify locally.</span>
         <button type="button" className="button button-outline" onClick={onRetry}>Check another leaf <ArrowRight size={14} /></button>
@@ -730,6 +682,7 @@ function AdvisoryPage({ t }: { t: (key: string) => string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recommendation, setRecommendation] = useState<string | null>(null);
+  const esp32 = useESP32();
   const fields: { name: keyof typeof values; label: string; unit: string; placeholder: string }[] = [
     { name: "nitrogen", label: "Nitrogen (N)", unit: "kg/ha", placeholder: "e.g. 90" },
     { name: "phosphorus", label: "Phosphorus (P)", unit: "kg/ha", placeholder: "e.g. 42" },
@@ -740,7 +693,12 @@ function AdvisoryPage({ t }: { t: (key: string) => string }) {
     { name: "rainfall", label: "Rainfall", unit: "mm", placeholder: "e.g. 200" },
   ];
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); setBusy(true); setError(""); setRecommendation(null);
+    event.preventDefault();
+    if (!esp32.online) {
+      setError("AI advisory is disabled until the backend receives a fresh ESP32 heartbeat.");
+      return;
+    }
+    setBusy(true); setError(""); setRecommendation(null);
     try {
       const data = await postConfigured<{ recommendation?: string }>("/api/advisory", "Soil advisory endpoint", Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Number(value)])));
       if (!data.recommendation) throw new Error("The advisory service response did not include a recommendation.");
@@ -748,7 +706,29 @@ function AdvisoryPage({ t }: { t: (key: string) => string }) {
     } catch (reason) { setError(getErrorMessage(reason)); }
     finally { setBusy(false); }
   };
-  return <div className="module-page"><PageHeading eyebrow="SOIL & CROP GUIDANCE" title={t("soilTitle")} subtitle={t("soilSub")} action={<span className="trust-note"><ShieldCheck size={16} /> Personalized to your inputs</span>} /><div className="advisory-layout"><form className="panel soil-form" onSubmit={submit}><div className="form-section-heading"><span className="step-number">01</span><div><h2>Soil nutrients</h2><p>Enter your latest soil test readings.</p></div></div><div className="soil-fields">{fields.slice(0, 4).map((field) => <label className="input-wrap" key={field.name}><span>{field.label} <small>{field.unit}</small></span><input required type="number" step="any" min={field.name === "ph" ? 0 : undefined} max={field.name === "ph" ? 14 : undefined} value={values[field.name]} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.name]: event.target.value })} /></label>)}</div><div className="form-section-heading second"><span className="step-number">02</span><div><h2>Field conditions</h2><p>Recent or current conditions near your farm.</p></div></div><div className="soil-fields soil-fields-three">{fields.slice(4).map((field) => <label className="input-wrap" key={field.name}><span>{field.label} <small>{field.unit}</small></span><input required type="number" step="any" value={values[field.name]} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.name]: event.target.value })} /></label>)}</div>{error && <div className="error-banner" role="alert">{error}</div>}{recommendation && <div className="recommendation-card"><span><Sprout size={18} /></span><div><strong>Recommendation from your configured service</strong><p>{recommendation}</p></div></div>}<button className="button button-primary full-button" type="submit" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Sprout size={17} />}{busy ? "Getting guidance…" : "Get crop & fertilizer guidance"}<ArrowRight size={16} /></button><p className="form-footnote">Guidance depends on accurate soil tests. Follow local extension advice for application rates.</p></form><aside className="soil-aside"><div className="soil-illustration"><div className="sun-illustration"><Sun size={32} /></div><div className="field-line one" /><div className="field-line two" /><div className="growing-plant"><Sprout size={59} strokeWidth={1.3} /></div></div><section className="soil-tip"><span className="eyebrow">A SMALL TIP</span><h3>Test before you treat.</h3><p>A soil test helps you avoid excess fertilizer and understand what your crop really needs.</p><Link to="/farm" className="inline-link">Learn about farm notes <ArrowRight size={14} /></Link></section><div className="config-notice"><Wifi size={16} /><span>Recommendations appear after you configure your advisory API endpoint. Your inputs are not sent anywhere until you submit.</span></div></aside></div></div>;
+  return (
+    <div className="module-page">
+      <PageHeading eyebrow="SOIL & CROP GUIDANCE" title={t("soilTitle")} subtitle={t("soilSub")} action={<span className="trust-note"><ShieldCheck size={16} /> {esp32.online ? "Personalized to your inputs" : "ESP32 offline · AI disabled"}</span>} />
+      <div className="advisory-layout">
+        <form className="panel soil-form" onSubmit={submit}>
+          <div className="form-section-heading"><span className="step-number">01</span><div><h2>Soil nutrients</h2><p>Enter your latest soil test readings.</p></div></div>
+          <div className="soil-fields">{fields.slice(0, 4).map((field) => <label className="input-wrap" key={field.name}><span>{field.label} <small>{field.unit}</small></span><input required type="number" step="any" min={field.name === "ph" ? 0 : undefined} max={field.name === "ph" ? 14 : undefined} value={values[field.name]} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.name]: event.target.value })} /></label>)}</div>
+          <div className="form-section-heading second"><span className="step-number">02</span><div><h2>Field conditions</h2><p>Recent or current conditions near your farm.</p></div></div>
+          <div className="soil-fields soil-fields-three">{fields.slice(4).map((field) => <label className="input-wrap" key={field.name}><span>{field.label} <small>{field.unit}</small></span><input required type="number" step="any" value={values[field.name]} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.name]: event.target.value })} /></label>)}</div>
+          {!esp32.online && <div className="error-banner" role="status">AI advisory is disabled until the backend receives a fresh ESP32 heartbeat.</div>}
+          {error && <div className="error-banner" role="alert">{error}</div>}
+          {recommendation && <div className="recommendation-card"><span><Sprout size={18} /></span><div><strong>OpenAI recommendation</strong><p>{recommendation}</p></div></div>}
+          <button className="button button-primary full-button" type="submit" disabled={busy || !esp32.online}>{busy ? <LoaderCircle className="spin" size={17} /> : <Sprout size={17} />}{busy ? "Getting guidance…" : "Get crop & fertilizer guidance"}<ArrowRight size={16} /></button>
+          <p className="form-footnote">Guidance depends on accurate soil tests. Follow local extension advice for application rates.</p>
+        </form>
+        <aside className="soil-aside">
+          <div className="soil-illustration"><div className="sun-illustration"><Sun size={32} /></div><div className="field-line one" /><div className="field-line two" /><div className="growing-plant"><Sprout size={59} strokeWidth={1.3} /></div></div>
+          <section className="soil-tip"><span className="eyebrow">A SMALL TIP</span><h3>Test before you treat.</h3><p>A soil test helps you avoid excess fertilizer and understand what your crop really needs.</p><Link to="/farm" className="inline-link">Learn about farm notes <ArrowRight size={14} /></Link></section>
+          <div className="config-notice"><Wifi size={16} /><span>Soil readings are sent to the Next.js API only after submission. OpenAI runs only when the ESP32 is online.</span></div>
+        </aside>
+      </div>
+    </div>
+  );
 }
 
 type ChatMessage = { role: "user" | "assistant"; text: string };
@@ -757,6 +737,7 @@ function MitraPage({ t }: { t: (key: string) => string }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const esp32 = useESP32();
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -765,6 +746,10 @@ function MitraPage({ t }: { t: (key: string) => string }) {
     event.preventDefault();
     const question = draft.trim();
     if (!question || busy) return;
+    if (!esp32.online) {
+      setError("Mitra is disabled until the backend receives a fresh ESP32 heartbeat.");
+      return;
+    }
     setMessages((current) => [...current, { role: "user", text: question }]); setDraft(""); setBusy(true); setError("");
     try {
       const data = await postConfigured<{ reply?: string }>("/api/assistant", "Mitra assistant endpoint", { message: question, language: "en", history: messages });
@@ -774,7 +759,21 @@ function MitraPage({ t }: { t: (key: string) => string }) {
     finally { setBusy(false); }
   };
   const suggestions = ["How can I prepare my soil for paddy?", "What should I look for on tomato leaves?", "When is the best time to water?"];
-  return <div className="module-page chat-page"><PageHeading eyebrow="YOUR AGRICULTURE COMPANION" title={t("assistantTitle")} subtitle={t("assistantSub")} action={<span className="online-indicator"><span /> Ready to listen</span>} /><div className="chat-layout panel"><div className="chat-topline"><span className="mitra-avatar"><Sprout size={20} /></span><div><strong>Mitra</strong><span>Farming guidance · English</span></div></div><div className="chat-messages">{messages.map((message, index) => <div key={`${message.role}-${index}`} className={`chat-message ${message.role}`}><span className={message.role === "assistant" ? "message-avatar" : "message-user-avatar"}>{message.role === "assistant" ? <Sprout size={15} /> : "MK"}</span><div className="message-bubble"><span className="message-name">{message.role === "assistant" ? "Mitra" : "You"}</span><p>{message.text}</p></div></div>)}{busy && <div className="chat-message assistant"><span className="message-avatar"><Sprout size={15} /></span><div className="message-bubble typing"><i /><i /><i /></div></div>}<div ref={endRef} /></div><div className="suggestion-row">{suggestions.map((item) => <button type="button" key={item} onClick={() => setDraft(item)}>{item}</button>)}</div>{error && <div className="chat-error" role="alert">{error}</div>}<form className="chat-composer" onSubmit={send}><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask Mitra about your farm…" aria-label="Message Mitra" /><button className="send-button" type="submit" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? <LoaderCircle className="spin" size={18} /> : <Send size={17} />}</button></form><p className="chat-disclaimer">Mitra can make mistakes. Please verify important advice with a local agriculture expert.</p></div><div className="chat-side-note"><BookOpen size={17} /><span>Ask about a crop, share symptoms, or describe the weather where you are.</span></div></div>;
+  return (
+    <div className="module-page chat-page">
+      <PageHeading eyebrow="YOUR AGRICULTURE COMPANION" title={t("assistantTitle")} subtitle={t("assistantSub")} action={<span className={`online-indicator ${esp32.online ? "connected" : "disconnected"}`}><span />{esp32.status === "checking" ? "Checking ESP32" : esp32.online ? "Ready to listen" : "ESP32 offline"}</span>} />
+      <div className="chat-layout panel">
+        <div className="chat-topline"><span className="mitra-avatar"><Sprout size={20} /></span><div><strong>Mitra</strong><span>Farming guidance · English</span></div></div>
+        {!esp32.online && <div className="error-banner" role="status">Mitra is disabled until the backend receives a fresh ESP32 heartbeat.</div>}
+        <div className="chat-messages">{messages.map((message, index) => <div key={`${message.role}-${index}`} className={`chat-message ${message.role}`}><span className={message.role === "assistant" ? "message-avatar" : "message-user-avatar"}>{message.role === "assistant" ? <Sprout size={15} /> : "MK"}</span><div className="message-bubble"><span className="message-name">{message.role === "assistant" ? "Mitra" : "You"}</span><p>{message.text}</p></div></div>)}{busy && <div className="chat-message assistant"><span className="message-avatar"><Sprout size={15} /></span><div className="message-bubble typing"><i /><i /><i /></div></div>}<div ref={endRef} /></div>
+        <div className="suggestion-row">{suggestions.map((item) => <button type="button" key={item} onClick={() => setDraft(item)} disabled={!esp32.online}>{item}</button>)}</div>
+        {error && <div className="chat-error" role="alert">{error}</div>}
+        <form className="chat-composer" onSubmit={send}><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={esp32.online ? "Ask Mitra about your farm…" : "Connect the ESP32 to enable Mitra"} aria-label="Message Mitra" disabled={!esp32.online || busy} /><button className="send-button" type="submit" disabled={!esp32.online || busy || !draft.trim()} aria-label="Send message">{busy ? <LoaderCircle className="spin" size={18} /> : <Send size={17} />}</button></form>
+        <p className="chat-disclaimer">Mitra can make mistakes. Please verify important advice with a local agriculture expert.</p>
+      </div>
+      <div className="chat-side-note"><BookOpen size={17} /><span>Ask about a crop, share symptoms, or describe the weather where you are.</span></div>
+    </div>
+  );
 }
 
 function FarmPage({ t }: { t: (key: string) => string }) {

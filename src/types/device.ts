@@ -1,12 +1,14 @@
-export type ESP32DeviceInfo = {
-  ssid: string;
-  ipAddress: string;
+export type ESP32DeviceStatus = {
+  status: "online" | "offline";
+  online: boolean;
+  deviceId: string;
+  hardware: string;
+  firmwareVersion: string | null;
+  modelVersion: string | null;
   modelLoaded: boolean;
-  firmwareVersion: string;
   inferenceReady: boolean;
-};
-
-export type ESP32HealthResponse = {
-  ok: boolean;
-  inference_ready?: boolean;
+  lastSeen: string | null;
+  rssi: number | null;
+  freeHeap: number | null;
+  freePsram: number | null;
 };

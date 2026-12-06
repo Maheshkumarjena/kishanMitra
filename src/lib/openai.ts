@@ -1,4 +1,5 @@
 import "server-only";
+import { isESP32Online } from "./device-status";
 
 export type OpenAIMessage = {
   role: "system" | "user" | "assistant";
@@ -14,6 +15,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly code?: string,
   ) {
     super(message);
   }
@@ -48,7 +50,10 @@ export function rateLimitResponse(request: Request): Response | null {
 
 export function errorResponse(error: unknown): Response {
   if (error instanceof ApiError) {
-    return Response.json({ error: error.message }, { status: error.status });
+    return Response.json(
+      { error: error.message, ...(error.code ? { code: error.code } : {}) },
+      { status: error.status },
+    );
   }
   console.error("Next.js API route error:", error);
   return Response.json(
@@ -57,10 +62,27 @@ export function errorResponse(error: unknown): Response {
   );
 }
 
+const esp32OfflineMessage = "OpenAI features are unavailable until the ESP32 sends a fresh heartbeat.";
+
+export function esp32OfflineResponse(): Response | null {
+  if (isESP32Online()) return null;
+  return Response.json(
+    { error: esp32OfflineMessage, code: "ESP32_OFFLINE" },
+    { status: 503 },
+  );
+}
+
+export function requireESP32Online(): void {
+  if (!isESP32Online()) {
+    throw new ApiError(503, esp32OfflineMessage, "ESP32_OFFLINE");
+  }
+}
+
 export async function requestOpenAI(
   messages: OpenAIMessage[],
   options: { model?: string; json?: boolean; maxCompletionTokens?: number } = {},
 ): Promise<string> {
+  requireESP32Online();
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
     throw new ApiError(503, "OpenAI is not configured. Add OPENAI_API_KEY to the server environment.");

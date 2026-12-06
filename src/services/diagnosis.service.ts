@@ -1,49 +1,8 @@
 import axios from "axios";
 import type { UnifiedDiagnosisResult } from "../types/diagnosis";
-import { checkESP32Health, getESP32BaseUrl, getESP32DeviceInfo, predictWithESP32 } from "./esp32.service";
 
-export type DiagnosisDisposition =
-  | { status: "result"; result: UnifiedDiagnosisResult }
-  | { status: "inconclusive"; reason: "low-confidence" | "device-unavailable" | "device-error"; confidence?: number };
-
-export type DiagnosisOrchestrationResult =
-  | { status: "ready"; result: UnifiedDiagnosisResult }
-  | { status: "fallback-required"; reason: "low-confidence" | "device-unavailable" | "device-error"; confidence?: number };
-
-export async function diagnosePlant(
-  image: File,
-  options?: { confidenceThreshold?: number; onProgress?: (percent: number) => void },
-): Promise<DiagnosisOrchestrationResult> {
-  const threshold = options?.confidenceThreshold ?? 0.75;
-  const baseUrl = getESP32BaseUrl();
-  const ipAddress = baseUrl.replace(/^https?:\/\//, "");
-
-  try {
-    const health = await checkESP32Health(ipAddress);
-    if (!health.ok) {
-      return { status: "fallback-required", reason: "device-unavailable" };
-    }
-    const device = await getESP32DeviceInfo(ipAddress);
-    if (!device.inferenceReady || !device.modelLoaded) {
-      return { status: "fallback-required", reason: "device-unavailable" };
-    }
-
-    const result = await predictWithESP32(image, ipAddress, options?.onProgress);
-    if (result.confidence !== null && result.confidence >= threshold) {
-      return { status: "ready", result };
-    }
-    return {
-      status: "fallback-required",
-      reason: "low-confidence",
-      confidence: result.confidence ?? undefined,
-    };
-  } catch {
-    return { status: "fallback-required", reason: "device-unavailable" };
-  }
-}
-
-export async function diagnoseWithCloudAI(image: File): Promise<UnifiedDiagnosisResult> {
-  const endpoint = "/api/diagnosis/fallback";
+export async function diagnoseWithOpenAI(image: File): Promise<UnifiedDiagnosisResult> {
+  const endpoint = "/api/diagnosis";
   const body = new FormData();
   body.append("image", image);
   const response = await axios.post<unknown>(endpoint, body, { timeout: 70_000 });

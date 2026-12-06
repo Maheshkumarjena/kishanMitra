@@ -1,4 +1,4 @@
-export type DiagnosisSource = "esp32" | "openai";
+export type DiagnosisSource = "openai";
 
 export type UnifiedDiagnosisResult = {
   success: true;
@@ -9,14 +9,4 @@ export type UnifiedDiagnosisResult = {
   modelVersion?: string;
   explanation?: string;
   recommendation?: string | null;
-};
-
-export type ESP32PredictResponse = {
-  success: boolean;
-  crop?: string;
-  disease?: string;
-  confidence?: number;
-  modelVersion?: string;
-  recommendation?: string | null;
-  error?: string;
 };
