@@ -43,10 +43,10 @@ export async function diagnosePlant(
 }
 
 export async function diagnoseWithCloudAI(image: File): Promise<UnifiedDiagnosisResult> {
-  const endpoint = (import.meta.env.VITE_CLOUD_DIAGNOSIS_ENDPOINT?.trim() || "/api/diagnosis/fallback");
+  const endpoint = "/api/diagnosis/fallback";
   const body = new FormData();
   body.append("image", image);
-  const response = await axios.post<unknown>(endpoint, body, { timeout: 45_000 });
+  const response = await axios.post<unknown>(endpoint, body, { timeout: 70_000 });
   const data = response.data;
   if (!data || typeof data !== "object") {
     throw new Error("The cloud diagnosis service returned an unsupported response.");

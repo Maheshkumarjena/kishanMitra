@@ -5,7 +5,7 @@ import type { ESP32PredictResponse, UnifiedDiagnosisResult } from "../types/diag
 const localClient = axios.create({ timeout: 15_000 });
 
 export function getESP32BaseUrl(): string {
-  return (import.meta.env.VITE_ESP32_BASE_URL?.trim() || "http://192.168.4.1").replace(/\/$/, "");
+  return (process.env.NEXT_PUBLIC_ESP32_BASE_URL?.trim() || "http://192.168.4.1").replace(/\/$/, "");
 }
 
 export async function checkESP32Health(ipAddress = getESP32BaseUrl().replace(/^https?:\/\//, "")): Promise<ESP32HealthResponse> {

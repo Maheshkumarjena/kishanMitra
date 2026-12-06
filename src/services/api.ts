@@ -22,7 +22,7 @@ export type WeatherData = {
   }[];
 };
 
-const client = axios.create({ timeout: 45_000 });
+const client = axios.create({ timeout: 70_000 });
 
 function requireEndpoint(endpoint: string | undefined, label: string): string {
   if (!endpoint?.trim()) {
@@ -32,9 +32,7 @@ function requireEndpoint(endpoint: string | undefined, label: string): string {
 }
 
 export async function fetchWeather(): Promise<WeatherData | null> {
-  const endpoint = import.meta.env.VITE_WEATHER_ENDPOINT?.trim();
-  if (!endpoint) return null;
-  const response = await client.get<unknown>(endpoint);
+  const response = await client.get<unknown>("/api/weather");
   const data = response.data;
   if (!data || typeof data !== "object" || !("location" in data) || !("current" in data) || !("forecast" in data)) {
     throw new Error("Weather service returned an unsupported response.");
@@ -47,7 +45,7 @@ export async function fetchWeather(): Promise<WeatherData | null> {
     ![current.temperature, current.feelsLike, current.high, current.low, current.humidity, current.windSpeed, current.rainChance].every(Number.isFinite) ||
     typeof current.condition !== "string" ||
     !Array.isArray(weather.forecast) ||
-    weather.forecast.length < 7 ||
+    weather.forecast.length < 5 ||
     !weather.forecast.every(
       (day) =>
         typeof day.day === "string" &&
@@ -56,7 +54,7 @@ export async function fetchWeather(): Promise<WeatherData | null> {
         ["rain", "sun", "cloud"].includes(day.condition),
     )
   ) {
-    throw new Error("Weather service returned incomplete data. Expected current conditions and a seven-day forecast.");
+    throw new Error("Weather service returned incomplete data. Expected current conditions and a five-day forecast.");
   }
   return weather;
 }
@@ -71,30 +69,16 @@ export async function postConfigured<T>(
   return response.data;
 }
 
-export async function authenticate(
-  mode: "login" | "register",
-  payload: { mobile: string; pin: string; name?: string; remember?: boolean },
-): Promise<void> {
-  const endpoint = mode === "login" ? import.meta.env.VITE_LOGIN_ENDPOINT : import.meta.env.VITE_REGISTER_ENDPOINT;
-  const response = await postConfigured<{ token?: string }>(
-    endpoint,
-    `${mode === "login" ? "Login" : "Registration"} endpoint`,
-    payload,
-  );
-  if (!response.token) throw new Error("Authentication response did not include a token.");
-  if (payload.remember) {
-    sessionStorage.removeItem("kisan-mitra-token");
-    localStorage.setItem("kisan-mitra-token", response.token);
-  } else {
-    localStorage.removeItem("kisan-mitra-token");
-    sessionStorage.setItem("kisan-mitra-token", response.token);
-  }
-}
-
 export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     if (error.code === "ECONNABORTED") return "The request timed out. Check your connection and try again.";
-    if (error.response) return `The service returned an error (${error.response.status}). Please try again later.`;
+    if (error.response) {
+      const data: unknown = error.response.data;
+      if (data && typeof data === "object" && "error" in data && typeof data.error === "string" && data.error.trim()) {
+        return data.error;
+      }
+      return `The service returned an error (${error.response.status}). Please try again later.`;
+    }
     return "Could not reach the service. Check the endpoint, device connection, and network permissions.";
   }
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";

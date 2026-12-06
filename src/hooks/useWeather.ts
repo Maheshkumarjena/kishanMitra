@@ -4,11 +4,10 @@ import { fetchWeather, getErrorMessage, type WeatherData } from "../services/api
 export function useWeather() {
   const [data, setData] = useState<WeatherData | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(Boolean(import.meta.env.VITE_WEATHER_ENDPOINT?.trim()));
-  const isDemo = !import.meta.env.VITE_WEATHER_ENDPOINT?.trim();
+  const [loading, setLoading] = useState(true);
+  const isDemo = false;
 
   useEffect(() => {
-    if (isDemo) return;
     let active = true;
     fetchWeather()
       .then((weather) => {
@@ -23,7 +22,7 @@ export function useWeather() {
     return () => {
       active = false;
     };
-  }, [isDemo]);
+  }, []);
 
   return { data, error, loading, isDemo };
 }

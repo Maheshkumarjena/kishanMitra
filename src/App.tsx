@@ -1,5 +1,7 @@
+"use client";
+
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { ComponentProps, FormEvent, ReactNode } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -25,14 +27,14 @@ import {
   Sprout,
   Sun,
   Upload,
-  UserRound,
   Wifi,
   Wind,
   X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { authenticate, getErrorMessage, postConfigured } from "./services/api";
+import NextLink from "next/link";
+import { usePathname } from "next/navigation";
+import { getErrorMessage, postConfigured } from "./services/api";
 import { useWeather } from "./hooks/useWeather";
 import { useESP32 } from "./hooks/useESP32";
 import { useDiagnosis } from "./hooks/useDiagnosis";
@@ -46,7 +48,7 @@ const words: Record<string, string> = {
     weatherTitle: "A little rain, a lot of promise.", weatherSub: "Your local weather at a glance.",
     soilTitle: "Know your soil.", soilSub: "Get crop and fertilizer guidance from your soil readings.",
     assistantTitle: "Ask Mitra anything.", assistantSub: "A helpful farming companion.",
-    farmTitle: "Your farm, at a glance", login: "Log in",
+    farmTitle: "Your farm, at a glance",
 };
 
 const navigation: { to: string; label: string; icon: LucideIcon; mobile?: boolean }[] = [
@@ -60,35 +62,59 @@ const navigation: { to: string; label: string; icon: LucideIcon; mobile?: boolea
 ];
 
 function useWords() {
-  document.documentElement.lang = "en";
-  localStorage.removeItem("kisan-language");
+  useEffect(() => {
+    document.documentElement.lang = "en";
+    localStorage.removeItem("kisan-language");
+  }, []);
   return { t: (key: string) => words[key] ?? key };
 }
 
 function App() {
   const { t } = useWords();
+  const pathname = usePathname();
+  const page =
+    pathname === "/diagnose" ? <DiagnosePage t={t} /> :
+    pathname === "/weather" ? <WeatherPage t={t} /> :
+    pathname === "/advisory" ? <AdvisoryPage t={t} /> :
+    pathname === "/mitra" ? <MitraPage t={t} /> :
+    pathname === "/farm" ? <FarmPage t={t} /> :
+    pathname === "/connect-device" ? <ConnectDevicePage /> :
+    <Dashboard t={t} />;
   return (
     <div className="app-shell">
       <Sidebar t={t} />
       <div className="app-main">
         <Topbar t={t} />
-        <main className="page-content">
-          <Routes>
-            <Route path="/" element={<Dashboard t={t} />} />
-            <Route path="/diagnose" element={<DiagnosePage t={t} />} />
-            <Route path="/weather" element={<WeatherPage t={t} />} />
-            <Route path="/advisory" element={<AdvisoryPage t={t} />} />
-            <Route path="/mitra" element={<MitraPage t={t} />} />
-            <Route path="/farm" element={<FarmPage t={t} />} />
-            <Route path="/connect-device" element={<ConnectDevicePage />} />
-            <Route path="/login" element={<AuthPage mode="login" />} />
-            <Route path="/register" element={<AuthPage mode="register" />} />
-            <Route path="*" element={<Dashboard t={t} />} />
-          </Routes>
-        </main>
+        <main className="page-content">{page}</main>
       </div>
       <MobileNav t={t} />
     </div>
+  );
+}
+
+type InternalLinkProps = Omit<ComponentProps<typeof NextLink>, "href"> & { to: string };
+
+function Link({ to, ...props }: InternalLinkProps) {
+  return <NextLink href={to} {...props} />;
+}
+
+function AppNavLink({
+  to,
+  end,
+  className,
+  children,
+}: {
+  to: string;
+  end?: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  const pathname = usePathname();
+  const isActive = end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+  return (
+    <Link to={to} className={`${className}${isActive ? " active" : ""}`} aria-current={isActive ? "page" : undefined}>
+      {children}
+    </Link>
   );
 }
 
@@ -104,15 +130,14 @@ function Sidebar({ t }: { t: (key: string) => string }) {
         {navigation.filter((item) => item.mobile || item.to === "/weather" || item.to === "/farm" || item.to === "/connect-device").map((item) => {
           const Icon = item.icon;
           return (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"} className={({ isActive }) => `side-link${isActive ? " active" : ""}`}>
+            <AppNavLink key={item.to} to={item.to} end={item.to === "/"} className="side-link">
               <Icon size={19} /><span>{t(item.label)}</span>{item.to === "/diagnose" && <span className="nav-new">AI</span>}
-            </NavLink>
+            </AppNavLink>
           );
         })}
       </nav>
       <div className="sidebar-bottom">
         <div className="help-card"><span className="help-icon"><CircleHelp size={17} /></span><strong>Need a hand?</strong><p>We’re here to help you grow.</p><button type="button" className="text-button">Talk to support <ArrowRight size={14} /></button></div>
-        <div className="profile-link"><span className="avatar">MK</span><span><strong>My account</strong><small>Farmer profile</small></span><ChevronDown size={16} /></div>
       </div>
     </aside>
   );
@@ -126,7 +151,6 @@ function Topbar({ t }: { t: (key: string) => string }) {
       <label className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("search")} aria-label={t("search")} /><kbd>⌘ K</kbd></label>
       <div className="top-actions">
         <button type="button" className="icon-button notification-button" aria-label="Notifications"><Bell size={19} /><i /></button>
-        <Link to="/login" className="top-login"><UserRound size={17} />{t("login")}</Link>
       </div>
     </header>
   );
@@ -137,7 +161,7 @@ function MobileNav({ t }: { t: (key: string) => string }) {
     <nav className="mobile-nav" aria-label="Mobile navigation">
       {navigation.filter((item) => item.mobile).map((item) => {
         const Icon = item.icon;
-        return <NavLink key={item.to} to={item.to} end={item.to === "/"} className={({ isActive }) => `mobile-nav-link${isActive ? " active" : ""}`}><Icon size={19} /><span>{t(item.label)}</span></NavLink>;
+        return <AppNavLink key={item.to} to={item.to} end={item.to === "/"} className="mobile-nav-link"><Icon size={19} /><span>{t(item.label)}</span></AppNavLink>;
       })}
     </nav>
   );
@@ -162,7 +186,7 @@ function Dashboard({ t }: { t: (key: string) => string }) {
       </div>
       <section className="hero-weather">
         <div className="hero-weather-main"><div className="weather-location"><MapPin size={14} /> {weather?.location ?? (weatherIsDemo ? "Sambalpur, Odisha" : "Local weather")} {weatherIsDemo && <DemoPill />}{!weatherIsDemo && weather && <span className="live-pill">LIVE</span>}</div><div className="hero-temp"><span>{weather?.current.temperature ?? (weatherIsDemo ? 29 : weatherLoading ? "…" : "—")}°</span><CloudSun size={57} strokeWidth={1.5} /></div><div className="hero-condition">{weather?.current.condition ?? (weatherIsDemo ? "Partly cloudy" : weatherError ? "Weather unavailable" : "Loading weather")} <span>{weather ? `Feels like ${weather.current.feelsLike}°` : weatherIsDemo ? "Feels like 31°" : ""}</span></div><div className="weather-stats"><span><Droplets size={15} /> {weather?.current.humidity ?? (weatherIsDemo ? 68 : "—")}% humidity</span><span><Wind size={15} /> {weather?.current.windSpeed ?? (weatherIsDemo ? 12 : "—")} km/h wind</span></div></div>
-        <div className="hero-weather-side"><div className="weather-advice-tag"><Sprout size={14} /> {weatherIsDemo ? "SAMPLE FIELD NOTE" : "FIELD NOTE"}</div><h3>{weatherIsDemo ? "A good day to check in on your crops." : weather?.current.condition ?? "Check your local conditions."}</h3><p>{weatherIsDemo ? "Light showers may arrive later. Hold off on spraying if rain starts." : weather ? `Rain chance today: ${weather.current.rainChance}%. Check local conditions before field work.` : weatherError || "Waiting for live conditions…"}</p><Link to="/weather" className="inline-link">See 7-day forecast <ArrowRight size={15} /></Link><div className="sun-rings"><Sun size={68} strokeWidth={1} /></div></div>
+        <div className="hero-weather-side"><div className="weather-advice-tag"><Sprout size={14} /> {weatherIsDemo ? "SAMPLE FIELD NOTE" : "FIELD NOTE"}</div><h3>{weatherIsDemo ? "A good day to check in on your crops." : weather?.current.condition ?? "Check your local conditions."}</h3><p>{weatherIsDemo ? "Light showers may arrive later. Hold off on spraying if rain starts." : weather ? `Rain chance today: ${weather.current.rainChance}%. Check local conditions before field work.` : weatherError || "Waiting for live conditions…"}</p><Link to="/weather" className="inline-link">See forecast <ArrowRight size={15} /></Link><div className="sun-rings"><Sun size={68} strokeWidth={1} /></div></div>
       </section>
       {weatherError && !weatherIsDemo && <div className="error-banner" role="status">Live weather could not be loaded: {weatherError}</div>}
       <div className="section-title-row"><div><h2>{t("quick")}</h2><p>A little help goes a long way.</p></div><DemoPill /></div>
@@ -284,7 +308,7 @@ function ConnectDevicePage() {
             <ShieldCheck size={18} />
             <div>
               <strong>How fallback works</strong>
-              <p>Local ESP32 inference runs first. If it is unavailable or below the calibrated confidence threshold, you can send the image to the secure Next.js cloud fallback.</p>
+              <p>Local ESP32 inference runs first. If it is unavailable or below the calibrated confidence threshold, you can send the image to your configured secure backend AI fallback.</p>
             </div>
           </div>
           <div className="config-notice">
@@ -427,16 +451,7 @@ function DiagnosisResultCard({ result, onRetry }: { result: UnifiedDiagnosisResu
 
 function WeatherPage({ t }: { t: (key: string) => string }) {
   const { data: weather, error, loading, isDemo } = useWeather();
-  const demoDays = [
-    { day: "Today", date: "Mon", condition: "cloud" as const, high: 29, low: 23, rainChance: 40 },
-    { day: "Tue", date: "13", condition: "rain" as const, high: 27, low: 22, rainChance: 70 },
-    { day: "Wed", date: "14", condition: "cloud" as const, high: 28, low: 22, rainChance: 35 },
-    { day: "Thu", date: "15", condition: "sun" as const, high: 31, low: 23, rainChance: 10 },
-    { day: "Fri", date: "16", condition: "rain" as const, high: 28, low: 22, rainChance: 60 },
-    { day: "Sat", date: "17", condition: "cloud" as const, high: 29, low: 22, rainChance: 30 },
-    { day: "Sun", date: "18", condition: "sun" as const, high: 32, low: 23, rainChance: 5 },
-  ];
-  const days = weather?.forecast ?? (isDemo ? demoDays : []);
+  const days = weather?.forecast ?? [];
   const current = weather?.current;
   return (
     <div className="module-page">
@@ -456,8 +471,8 @@ function WeatherPage({ t }: { t: (key: string) => string }) {
             <Metric icon={CloudDrizzle} label="Rain chance" value={`${current?.rainChance ?? (isDemo ? 40 : "—")}%`} />
           </div>
         </div>
-        <div className="forecast-title"><h2>7-day forecast</h2><span className="demo-note">{isDemo ? "Illustrative forecast · Connect a weather API for live conditions" : weather ? "Live forecast from your configured service" : "No forecast available"}</span></div>
-        {days.length > 0 && <div className="forecast-strip">{days.slice(0, 7).map((day) => <div className="forecast-day" key={`${day.day}-${day.date}`}><span className="forecast-name">{day.day}</span><span className="forecast-date">{day.date}</span>{day.condition === "rain" ? <CloudDrizzle size={24} className="forecast-rain" /> : day.condition === "sun" ? <Sun size={24} className="forecast-sun" /> : <CloudSun size={24} className="forecast-cloud" />}<strong>{day.high}°</strong><span className="forecast-low">{day.low}°</span><small><Droplets size={12} />{day.rainChance}%</small></div>)}</div>}
+        <div className="forecast-title"><h2>5-day forecast</h2><span className="demo-note">{isDemo ? "Illustrative forecast · Connect a weather API for live conditions" : weather ? "Live OpenWeather forecast" : "No forecast available"}</span></div>
+        {days.length > 0 && <div className="forecast-strip">{days.slice(0, 5).map((day) => <div className="forecast-day" key={`${day.day}-${day.date}`}><span className="forecast-name">{day.day}</span><span className="forecast-date">{day.date}</span>{day.condition === "rain" ? <CloudDrizzle size={24} className="forecast-rain" /> : day.condition === "sun" ? <Sun size={24} className="forecast-sun" /> : <CloudSun size={24} className="forecast-cloud" />}<strong>{day.high}°</strong><span className="forecast-low">{day.low}°</span><small><Droplets size={12} />{day.rainChance}%</small></div>)}</div>}
       </div>
       <div className="weather-lower">
         <section className="panel field-advice"><span className="advice-symbol"><Sprout size={20} /></span><span className="eyebrow">FIELD NOTE · {isDemo ? "SAMPLE" : "GENERAL"}</span><h2>{isDemo ? "Plan around the rain." : "Check conditions before field work."}</h2><p>{isDemo ? "With showers possible this evening, avoid applying fertilizer or spraying crop protection products right before rainfall." : "Forecasts can change. Check local field conditions before irrigation, fertilizer application, or crop protection."}</p><div className="advice-caution"><ShieldCheck size={16} /> Check local conditions before acting.</div></section>
@@ -488,7 +503,7 @@ function AdvisoryPage({ t }: { t: (key: string) => string }) {
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError(""); setRecommendation(null);
     try {
-      const data = await postConfigured<{ recommendation?: string }>(import.meta.env.VITE_ADVISORY_ENDPOINT, "Soil advisory endpoint", Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Number(value)])));
+      const data = await postConfigured<{ recommendation?: string }>("/api/advisory", "Soil advisory endpoint", Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Number(value)])));
       if (!data.recommendation) throw new Error("The advisory service response did not include a recommendation.");
       setRecommendation(data.recommendation);
     } catch (reason) { setError(getErrorMessage(reason)); }
@@ -513,7 +528,7 @@ function MitraPage({ t }: { t: (key: string) => string }) {
     if (!question || busy) return;
     setMessages((current) => [...current, { role: "user", text: question }]); setDraft(""); setBusy(true); setError("");
     try {
-      const data = await postConfigured<{ reply?: string }>(import.meta.env.VITE_ASSISTANT_ENDPOINT, "Mitra assistant endpoint", { message: question, language: "en", history: messages });
+      const data = await postConfigured<{ reply?: string }>("/api/assistant", "Mitra assistant endpoint", { message: question, language: "en", history: messages });
       if (!data.reply) throw new Error("The assistant service response did not include a reply.");
       setMessages((current) => [...current, { role: "assistant", text: data.reply! }]);
     } catch (reason) { setError(getErrorMessage(reason)); }
@@ -537,26 +552,3 @@ function CropRow({ name, detail, progress, status, tone }: { name: string; detai
 }
 
 export default App;
-
-function AuthPage({ mode }: { mode: "login" | "register" }) {
-  const register = mode === "register";
-  const [name, setName] = useState("");
-  const [mobile, setMobile] = useState("");
-  const [pin, setPin] = useState("");
-  const [visible, setVisible] = useState(false);
-  const [remember, setRemember] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-  const navigate = useNavigate();
-  const submit = async (event: FormEvent) => {
-    event.preventDefault(); setError(""); setSuccess(false);
-    if (!/^[6-9]\d{9}$/.test(mobile)) { setError("Enter a valid 10-digit Indian mobile number."); return; }
-    if (!/^\d{4}$/.test(pin)) { setError("Your PIN must be exactly 4 digits."); return; }
-    setBusy(true);
-    try { await authenticate(mode, { mobile, pin, name: name.trim(), remember }); setSuccess(true); window.setTimeout(() => navigate("/"), 700); }
-    catch (reason) { setError(getErrorMessage(reason)); }
-    finally { setBusy(false); }
-  };
-  return <div className="auth-page"><div className="auth-card panel"><Link to="/" className="brand auth-brand"><span className="brand-mark"><Sprout size={23} /></span><span><strong>Kisan Mitra</strong><small>YOUR FARM COMPANION</small></span></Link><span className="eyebrow">WELCOME TO YOUR FARM COMPANION</span><h1>{register ? "Let’s get growing." : "Welcome back."}</h1><p>{register ? "Create your account to keep your farm close." : "Sign in to pick up where you left off."}</p><form onSubmit={submit} className="auth-form">{register && <label className="input-wrap"><span>Your name</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Mahesh Kumar" autoComplete="name" required /></label>}<label className="input-wrap"><span>Mobile number</span><div className="mobile-field"><span>+91</span><input type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={10} value={mobile} onChange={(event) => setMobile(event.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="10-digit mobile number" required /></div></label><label className="input-wrap"><span>4-digit PIN</span><div className="pin-field"><input type={visible ? "text" : "password"} inputMode="numeric" autoComplete={register ? "new-password" : "current-password"} maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="Enter your PIN" required /><button type="button" className="text-button" onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show"}</button></div></label>{!register && <label className="remember-check"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Keep me signed in on this device</label>}{error && <div className="error-banner" role="alert">{error}</div>}{success && <div className="success-banner"><Check size={16} /> Signed in. Taking you to your farm…</div>}<button type="submit" className="button button-primary full-button" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <UserRound size={17} />}{busy ? "Please wait…" : register ? "Create account" : "Log in"}<ArrowRight size={16} /></button></form><p className="auth-switch">{register ? "Already have an account?" : "New to Kisan Mitra?"} <Link to={register ? "/login" : "/register"}>{register ? "Log in" : "Create account"}</Link></p><div className="auth-config-note"><ShieldCheck size={15} /> Secure authentication needs your backend endpoint configured.</div></div><div className="auth-side"><div className="auth-side-art"><div className="art-sun"><Sun size={57} /></div><div className="art-hill hill-back" /><div className="art-hill hill-front" /><div className="art-sprout"><Sprout size={74} /></div></div><span className="eyebrow">ROOTED IN YOUR COMMUNITY</span><h2>Good things grow<br />with a little support.</h2><p>Your everyday companion for the questions that come with growing.</p></div></div>;
-}
