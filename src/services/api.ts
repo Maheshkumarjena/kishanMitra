@@ -22,7 +22,21 @@ export type WeatherData = {
   }[];
 };
 
+export type WeatherLocation = {
+  name: string;
+  state?: string;
+  country: string;
+  lat: number;
+  lon: number;
+};
+
+export type WeatherSelection = string | Pick<WeatherLocation, "lat" | "lon">;
+
 const client = axios.create({ timeout: 70_000 });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
 
 function requireEndpoint(endpoint: string | undefined, label: string): string {
   if (!endpoint?.trim()) {
@@ -31,8 +45,14 @@ function requireEndpoint(endpoint: string | undefined, label: string): string {
   return endpoint.trim();
 }
 
-export async function fetchWeather(): Promise<WeatherData | null> {
-  const response = await client.get<unknown>("/api/weather");
+export async function fetchWeather(location?: WeatherSelection): Promise<WeatherData> {
+  const response = await client.get<unknown>("/api/weather", {
+    params: typeof location === "string"
+      ? { city: location }
+      : location
+        ? { lat: location.lat, lon: location.lon }
+        : undefined,
+  });
   const data = response.data;
   if (!data || typeof data !== "object" || !("location" in data) || !("current" in data) || !("forecast" in data)) {
     throw new Error("Weather service returned an unsupported response.");
@@ -57,6 +77,45 @@ export async function fetchWeather(): Promise<WeatherData | null> {
     throw new Error("Weather service returned incomplete data. Expected current conditions and a five-day forecast.");
   }
   return weather;
+}
+
+export async function searchWeatherLocations(
+  query: string,
+  signal?: AbortSignal,
+): Promise<WeatherLocation[]> {
+  const response = await client.get<unknown>("/api/weather/locations", {
+    params: { q: query },
+    signal,
+  });
+  if (!isRecord(response.data) || !Array.isArray(response.data.locations)) {
+    throw new Error("Weather service returned unsupported location suggestions.");
+  }
+
+  return response.data.locations.map((item: unknown) => {
+    if (
+      !isRecord(item) ||
+      typeof item.name !== "string" ||
+      (item.state !== undefined && typeof item.state !== "string") ||
+      typeof item.country !== "string" ||
+      typeof item.lat !== "number" ||
+      !Number.isFinite(item.lat) ||
+      item.lat < -90 ||
+      item.lat > 90 ||
+      typeof item.lon !== "number" ||
+      !Number.isFinite(item.lon) ||
+      item.lon < -180 ||
+      item.lon > 180
+    ) {
+      throw new Error("Weather service returned an invalid location suggestion.");
+    }
+    return {
+      name: item.name,
+      state: item.state,
+      country: item.country,
+      lat: item.lat,
+      lon: item.lon,
+    };
+  });
 }
 
 export async function postConfigured<T>(

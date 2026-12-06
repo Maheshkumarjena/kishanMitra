@@ -18,9 +18,9 @@ Copy `.env.example` to `.env.local` and set `OPENAI_API_KEY` and `OPENWEATHER_AP
 - `OPENWEATHER_API_KEY`: private OpenWeather API key used by the server-side weather route.
 - `OPENWEATHER_CITY`: city query for OpenWeather. Defaults to `Sambalpur,IN`.
 
-Mitra, Advisory, cloud Diagnose, and weather use same-origin Next.js route handlers at `/api/assistant`, `/api/advisory`, `/api/diagnosis/fallback`, and `/api/weather`. Diagnose still tries ESP32 first; if local inference is unavailable or inconclusive, cloud fallback sends the image to OpenAI vision. OpenAI output is qualitative; cloud diagnosis does not report a calibrated confidence percentage. Weather uses OpenWeather's current weather and five-day/three-hour forecast APIs; the OpenWeather key remains server-side.
+Mitra, Advisory, cloud Diagnose, and weather use same-origin Next.js route handlers at `/api/assistant`, `/api/advisory`, `/api/diagnosis/fallback`, and `/api/weather`. Diagnose still tries ESP32 first; if local inference is unavailable or inconclusive, cloud fallback sends the image to OpenAI vision. OpenAI output is qualitative; cloud diagnosis does not report a calibrated confidence percentage. Weather uses OpenWeather's geocoding, current weather, and five-day/three-hour forecast APIs; the OpenWeather key remains server-side.
 
-The API routes validate input and apply an in-memory per-IP request limit. Deploy the app behind HTTPS. Configure any weather URL separately; it is exposed to the browser.
+The API routes validate input and apply an in-memory per-IP request limit. Deploy the app behind HTTPS. On the Weather page, enter a city name to see location suggestions, then choose a result to load its conditions and forecast; `OPENWEATHER_CITY` remains the default.
 
 The ESP32 client uses the fixed prototype IP `192.168.4.1` by default. It checks `GET /health`, `GET /device/info`, `GET /model/status`, then sends a `multipart/form-data` `POST /predict` with an `image` field. ESP32 predictions use the unified fields `success`, `source`, `crop`, `disease`, `confidence`, `modelVersion`, and optional `recommendation`. A local confidence below the working 75% threshold is treated as inconclusive rather than trusted automatically.
 

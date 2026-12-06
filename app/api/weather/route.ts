@@ -10,6 +10,8 @@ type ForecastPeriod = {
   condition: string;
 };
 
+type WeatherLocationQuery = string | { lat: number; lon: number };
+
 function requiredNumber(record: Record<string, unknown>, key: string): number {
   const value = record[key];
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -38,6 +40,9 @@ async function getOpenWeather(url: URL): Promise<Record<string, unknown>> {
   const response = await fetch(url, { next: { revalidate: 600 } });
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 404) {
+      throw new ApiError(404, "OpenWeather could not find weather for that location. Check the city or selected result and try again.");
+    }
     const message = isRecord(data) && typeof data.message === "string" ? data.message : "request failed";
     throw new ApiError(response.status === 401 ? 401 : 502, `OpenWeather returned HTTP ${response.status}: ${message}.`);
   }
@@ -45,9 +50,14 @@ async function getOpenWeather(url: URL): Promise<Record<string, unknown>> {
   return data;
 }
 
-function makeUrl(path: string, city: string, key: string): URL {
+function makeUrl(path: string, location: WeatherLocationQuery, key: string): URL {
   const url = new URL(`https://api.openweathermap.org/data/2.5/${path}`);
-  url.searchParams.set("q", city);
+  if (typeof location === "string") {
+    url.searchParams.set("q", location);
+  } else {
+    url.searchParams.set("lat", String(location.lat));
+    url.searchParams.set("lon", String(location.lon));
+  }
   url.searchParams.set("units", "metric");
   url.searchParams.set("appid", key);
   return url;
@@ -56,6 +66,42 @@ function makeUrl(path: string, city: string, key: string): URL {
 export async function GET(request: Request) {
   const limited = rateLimitResponse(request);
   if (limited) return limited;
+
+  const searchParams = new URL(request.url).searchParams;
+  const latitude = searchParams.get("lat");
+  const longitude = searchParams.get("lon");
+  let location: WeatherLocationQuery;
+  if (latitude !== null || longitude !== null) {
+    const lat = Number(latitude);
+    const lon = Number(longitude);
+    if (
+      latitude === null ||
+      longitude === null ||
+      !latitude.trim() ||
+      !longitude.trim() ||
+      !Number.isFinite(lat) ||
+      lat < -90 ||
+      lat > 90 ||
+      !Number.isFinite(lon) ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      return Response.json({ error: "Enter valid latitude and longitude coordinates." }, { status: 400 });
+    }
+    location = { lat, lon };
+  } else {
+    const requestedCity = searchParams.get("city");
+    const city = requestedCity === null
+      ? process.env.OPENWEATHER_CITY?.trim() || "Sambalpur,IN"
+      : requestedCity.trim();
+    if (!city || city.length > 100 || /[\u0000-\u001f\u007f]/.test(city)) {
+      return Response.json(
+        { error: "Enter a valid city name (maximum 100 characters)." },
+        { status: 400 },
+      );
+    }
+    location = city;
+  }
 
   const apiKey = process.env.OPENWEATHER_API_KEY?.trim();
   if (!apiKey) {
@@ -66,10 +112,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    const city = process.env.OPENWEATHER_CITY?.trim() || "Sambalpur,IN";
     const [currentData, forecastData] = await Promise.all([
-      getOpenWeather(makeUrl("weather", city, apiKey)),
-      getOpenWeather(makeUrl("forecast", city, apiKey)),
+      getOpenWeather(makeUrl("weather", location, apiKey)),
+      getOpenWeather(makeUrl("forecast", location, apiKey)),
     ]);
 
     const currentMain = currentData.main;
@@ -128,7 +173,11 @@ export async function GET(request: Request) {
         ? currentWeather[0].description
         : weatherMain(currentData);
     const country = typeof currentSys.country === "string" ? currentSys.country : "";
-    const locationName = typeof currentData.name === "string" ? currentData.name : city;
+    const locationName = typeof currentData.name === "string"
+      ? currentData.name
+      : typeof location === "string"
+        ? location
+        : "Selected location";
 
     return Response.json({
       location: country ? `${locationName}, ${country}` : locationName,

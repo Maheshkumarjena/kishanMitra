@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ComponentProps, FormEvent, ReactNode } from "react";
+import type { ComponentProps, FormEvent, KeyboardEvent, ReactNode } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -20,6 +20,7 @@ import {
   LoaderCircle,
   MapPin,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   Search,
   Send,
@@ -34,7 +35,12 @@ import {
 import type { LucideIcon } from "lucide-react";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
-import { getErrorMessage, postConfigured } from "./services/api";
+import {
+  getErrorMessage,
+  postConfigured,
+  searchWeatherLocations,
+  type WeatherLocation,
+} from "./services/api";
 import { useWeather } from "./hooks/useWeather";
 import { useESP32 } from "./hooks/useESP32";
 import { useDiagnosis } from "./hooks/useDiagnosis";
@@ -103,16 +109,18 @@ function AppNavLink({
   end,
   className,
   children,
+  onClick,
 }: {
   to: string;
   end?: boolean;
   className: string;
   children: ReactNode;
+  onClick?: () => void;
 }) {
   const pathname = usePathname();
   const isActive = end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
   return (
-    <Link to={to} className={`${className}${isActive ? " active" : ""}`} aria-current={isActive ? "page" : undefined}>
+    <Link to={to} className={`${className}${isActive ? " active" : ""}`} aria-current={isActive ? "page" : undefined} onClick={onClick}>
       {children}
     </Link>
   );
@@ -157,13 +165,74 @@ function Topbar({ t }: { t: (key: string) => string }) {
 }
 
 function MobileNav({ t }: { t: (key: string) => string }) {
+  const pathname = usePathname();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const morePageIsActive = navigation.some(
+    (item) => !item.mobile && (pathname === item.to || pathname.startsWith(`${item.to}/`)),
+  );
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
+
   return (
-    <nav className="mobile-nav" aria-label="Mobile navigation">
-      {navigation.filter((item) => item.mobile).map((item) => {
-        const Icon = item.icon;
-        return <AppNavLink key={item.to} to={item.to} end={item.to === "/"} className="mobile-nav-link"><Icon size={19} /><span>{t(item.label)}</span></AppNavLink>;
-      })}
-    </nav>
+    <>
+      <nav className="mobile-nav" aria-label="Mobile navigation">
+        {navigation.filter((item) => item.mobile).map((item) => {
+          const Icon = item.icon;
+          return <AppNavLink key={item.to} to={item.to} end={item.to === "/"} className="mobile-nav-link"><Icon size={19} /><span>{t(item.label)}</span></AppNavLink>;
+        })}
+        <button
+          ref={moreButtonRef}
+          type="button"
+          className={`mobile-nav-link mobile-nav-more${moreOpen || morePageIsActive ? " active" : ""}`}
+          aria-expanded={moreOpen}
+          aria-controls={moreOpen ? "mobile-more-menu" : undefined}
+          onClick={() => setMoreOpen((open) => !open)}
+        >
+          <MoreHorizontal size={19} />
+          <span>More</span>
+        </button>
+      </nav>
+      {moreOpen && (
+        <>
+          <button
+            type="button"
+            className="mobile-more-backdrop"
+            aria-label="Close more navigation"
+            tabIndex={-1}
+            onClick={() => setMoreOpen(false)}
+          />
+          <nav
+            id="mobile-more-menu"
+            className="mobile-more-menu"
+            aria-label="More navigation"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setMoreOpen(false);
+                moreButtonRef.current?.focus();
+              }
+            }}
+          >
+            {navigation.filter((item) => !item.mobile).map((item) => {
+              const Icon = item.icon;
+              return (
+                <AppNavLink
+                  key={item.to}
+                  to={item.to}
+                  className="mobile-more-link"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  <Icon size={19} />
+                  <span>{t(item.label)}</span>
+                </AppNavLink>
+              );
+            })}
+          </nav>
+        </>
+      )}
+    </>
   );
 }
 
@@ -450,12 +519,182 @@ function DiagnosisResultCard({ result, onRetry }: { result: UnifiedDiagnosisResu
 }
 
 function WeatherPage({ t }: { t: (key: string) => string }) {
-  const { data: weather, error, loading, isDemo } = useWeather();
+  const { data: weather, error, loading, isDemo, selectLocation } = useWeather();
+  const [cityInput, setCityInput] = useState("");
+  const [suggestionQuery, setSuggestionQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<WeatherLocation[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [suggestionsError, setSuggestionsError] = useState("");
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const [chosenLocation, setChosenLocation] = useState<WeatherLocation | null>(null);
+  const cityInputFocused = useRef(false);
   const days = weather?.forecast ?? [];
   const current = weather?.current;
+
+  useEffect(() => {
+    const query = suggestionQuery.trim();
+    if (query.length < 2) {
+      setSuggestions([]);
+      setSuggestionsLoading(false);
+      setSuggestionsError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setSuggestions([]);
+    setSuggestionsLoading(true);
+    setSuggestionsError("");
+    const timeout = window.setTimeout(() => {
+      searchWeatherLocations(query, controller.signal)
+        .then((locations) => {
+          if (active) {
+            setSuggestions(locations);
+            if (cityInputFocused.current) setSuggestionsOpen(true);
+          }
+        })
+        .catch((reason: unknown) => {
+          if (active && !controller.signal.aborted) {
+            setSuggestionsError(getErrorMessage(reason));
+            if (cityInputFocused.current) setSuggestionsOpen(true);
+          }
+        })
+        .finally(() => {
+          if (active) setSuggestionsLoading(false);
+        });
+    }, 350);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [suggestionQuery]);
+
+  function submitLocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const city = cityInput.trim();
+    if (!city) return;
+    setSuggestionQuery("");
+    setSuggestions([]);
+    setSuggestionsOpen(false);
+    setActiveSuggestion(-1);
+    selectLocation(chosenLocation ? { lat: chosenLocation.lat, lon: chosenLocation.lon } : city);
+  }
+
+  function chooseLocation(location: WeatherLocation) {
+    const label = [location.name, location.state, location.country].filter(Boolean).join(", ");
+    setCityInput(label);
+    setSuggestionQuery("");
+    setSuggestions([]);
+    setSuggestionsOpen(false);
+    setActiveSuggestion(-1);
+    setChosenLocation(location);
+    selectLocation({ lat: location.lat, lon: location.lon });
+  }
+
+  function handleCityKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      setSuggestionsOpen(false);
+      setActiveSuggestion(-1);
+    } else if (event.key === "ArrowDown" && suggestions.length > 0) {
+      event.preventDefault();
+      setSuggestionsOpen(true);
+      setActiveSuggestion((index) => (index + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp" && suggestions.length > 0) {
+      event.preventDefault();
+      setSuggestionsOpen(true);
+      setActiveSuggestion((index) => (index <= 0 ? suggestions.length - 1 : index - 1));
+    } else if (
+      event.key === "Enter" &&
+      suggestionsOpen &&
+      activeSuggestion >= 0 &&
+      suggestions[activeSuggestion]
+    ) {
+      event.preventDefault();
+      chooseLocation(suggestions[activeSuggestion]);
+    }
+  }
+
   return (
     <div className="module-page">
       <PageHeading eyebrow="WEATHER & FIELD PLANNING" title={t("weatherTitle")} subtitle={t("weatherSub")} action={isDemo ? <DemoPill /> : <span className={weather ? "live-pill" : "demo-pill"}>{weather ? "LIVE WEATHER" : loading ? "LOADING" : "UNAVAILABLE"}</span>} />
+      <form className="weather-location-form" onSubmit={submitLocation}>
+        <label className="weather-location-field" htmlFor="weather-city">
+          <span>City or town</span>
+          <div className="weather-location-control">
+            <input
+              id="weather-city"
+              autoComplete="off"
+              aria-activedescendant={activeSuggestion >= 0 ? `weather-location-option-${activeSuggestion}` : undefined}
+              aria-autocomplete="list"
+              aria-controls={suggestionsOpen && suggestionQuery.trim().length >= 2 ? "weather-location-suggestions" : undefined}
+              aria-expanded={suggestionsOpen}
+              onChange={(event) => {
+                setCityInput(event.target.value);
+                setSuggestionQuery(event.target.value);
+                setSuggestionsOpen(event.target.value.trim().length >= 2);
+                setActiveSuggestion(-1);
+                setChosenLocation(null);
+              }}
+              onFocus={() => {
+                cityInputFocused.current = true;
+                if (suggestionQuery.trim().length >= 2) setSuggestionsOpen(true);
+              }}
+              onBlur={() => {
+                cityInputFocused.current = false;
+                setSuggestionsOpen(false);
+                setActiveSuggestion(-1);
+              }}
+              onKeyDown={handleCityKeyDown}
+              placeholder="e.g. Sambalpur, IN"
+              role="combobox"
+              maxLength={100}
+              required
+              value={cityInput}
+            />
+            {suggestionsOpen && suggestionQuery.trim().length >= 2 && (
+              <div className="weather-location-suggestions">
+                {suggestionsLoading ? (
+                  <div className="weather-location-status" role="status">Searching locations…</div>
+                ) : suggestionsError ? (
+                  <div className="weather-location-status" role="alert">{suggestionsError}</div>
+                ) : suggestions.length === 0 ? (
+                  <div className="weather-location-status" role="status">No matching locations found.</div>
+                ) : null}
+                <ul
+                  className="weather-location-options"
+                  id="weather-location-suggestions"
+                  role="listbox"
+                  aria-label="Location suggestions"
+                >
+                  {!suggestionsLoading && !suggestionsError && suggestions.map((location, index) => (
+                    <li
+                      className="weather-location-option"
+                      id={`weather-location-option-${index}`}
+                      key={`${location.lat}-${location.lon}`}
+                      onClick={() => chooseLocation(location)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      role="option"
+                      aria-selected={activeSuggestion === index}
+                      tabIndex={-1}
+                    >
+                      <strong>{location.name}</strong>
+                      <small>{[location.state, location.country].filter(Boolean).join(", ")}</small>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          <small>Optionally include a country code to narrow the results.</small>
+        </label>
+        <button className="button button-primary" type="submit" disabled={loading || !cityInput.trim()}>
+          {loading ? <LoaderCircle className="spin" size={15} /> : <Search size={15} />}
+          {loading ? "Loading" : "Show weather"}
+        </button>
+      </form>
       <div className="weather-location-line"><MapPin size={15} /> {weather?.location ?? (isDemo ? "Sambalpur, Odisha" : "Local weather")}</div>
       {error && <div className="error-banner" role="status">Live weather could not be loaded: {error}</div>}
       <div className="weather-overview panel">
