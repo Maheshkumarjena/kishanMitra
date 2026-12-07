@@ -49,18 +49,6 @@ export async function POST(request: Request) {
     return jsonError(400, "INVALID_HEARTBEAT", "Heartbeat body must be a JSON object.");
   }
 
-  const deviceHeader = request.headers.get("x-device-id");
-  if (
-    body.deviceId !== ESP32_DEVICE_ID ||
-    (deviceHeader !== null && deviceHeader !== ESP32_DEVICE_ID)
-  ) {
-    return jsonError(
-      403,
-      "DEVICE_ID_MISMATCH",
-      "Heartbeat device ID is not recognized.",
-    );
-  }
-
   if (
     body.status !== "online" ||
     typeof body.firmwareVersion !== "string" ||
