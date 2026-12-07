@@ -344,7 +344,7 @@ function ConnectDevicePage() {
           </div>
           <div className="config-notice">
             <Wifi size={16} />
-            <span>Prototype limitation: Vercel instances do not share this in-memory heartbeat status. Restarts or separate instances can report the device offline.</span>
+            <span>Heartbeat status is held in server memory and clears on restart. Vercel instances do not share it, so this demo works most reliably on one local server.</span>
           </div>
         </aside>
       </div>
