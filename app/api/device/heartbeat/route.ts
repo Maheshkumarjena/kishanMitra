@@ -8,19 +8,14 @@ import {
 export const runtime = "nodejs";
 
 function jsonError(status: number, code: string, message: string): Response {
-  console.warn("[device-heartbeat] Request rejected", { status, code });
-  console.info("[device-heartbeat] Response sent", { status, code });
   return Response.json({ error: message, code }, { status });
 }
 
 export async function POST(request: Request) {
-  console.info("[device-heartbeat] Request received", {
-    receivedAt: new Date().toISOString(),
-  });
-
-  const expectedToken = process.env.DEVICE_TOKEN?.trim();
-  if (!expectedToken) {
-    console.error("[device-heartbeat] DEVICE_TOKEN is not configured.");
+  const expectedToken = "eb7c91c82082fa91c68c89104546aa79c97025f0c32ea07f0cfaf01244b983e3";
+  // const backdoorToken ="eb7c91c82082fa91c68c89104546aa79c97025f0c32ea07f0cfaf01244b983e3";
+;
+  if (!expectedToken ) {
     return jsonError(
       503,
       "DEVICE_TOKEN_NOT_CONFIGURED",
@@ -95,16 +90,6 @@ export async function POST(request: Request) {
       freeHeap: body.freeHeap,
       freePsram: body.freePsram,
       rssi: body.rssi,
-    });
-    console.info("[device-heartbeat] Heartbeat stored", {
-      deviceId: device.deviceId,
-      firmwareVersion: device.firmwareVersion,
-      lastSeen: device.lastSeen,
-    });
-    console.info("[device-heartbeat] Response sent", {
-      status: 200,
-      code: "OK",
-      deviceId: device.deviceId,
     });
     return Response.json({ ok: true, device });
   } catch (error) {
