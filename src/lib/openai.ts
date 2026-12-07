@@ -71,7 +71,7 @@ export async function esp32OfflineResponse(): Promise<Response | null> {
     console.error("Could not read ESP32 status before AI request:", error);
     return Response.json(
       {
-        error: "Device status is temporarily unavailable. Check the configured status database.",
+        error: "Device status is temporarily unavailable. Wait for the next ESP32 heartbeat and try again.",
         code: "DEVICE_STATUS_UNAVAILABLE",
       },
       { status: 503 },
@@ -92,7 +92,7 @@ export async function requireESP32Online(): Promise<void> {
     console.error("Could not verify ESP32 status before OpenAI request:", error);
     throw new ApiError(
       503,
-      "Device status is temporarily unavailable. Check the configured status database.",
+      "Device status is temporarily unavailable. Wait for the next ESP32 heartbeat and try again.",
       "DEVICE_STATUS_UNAVAILABLE",
     );
   }
