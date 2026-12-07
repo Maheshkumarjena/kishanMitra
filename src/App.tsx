@@ -309,8 +309,8 @@ function ConnectDevicePage() {
 
           <div className="device-details-grid">
             <div><span>Hardware</span><strong>{device?.hardware ?? "ESP32-S3 N16R8"}</strong></div>
-            <div><span>Firmware version</span><strong>{device?.firmwareVersion ?? "Unknown"}</strong></div>
-            <div><span>Model version</span><strong>{device?.modelVersion ?? "Unknown"}</strong></div>
+            <div><span>Firmware version</span><strong>{device?.firmwareVersion ?? "Unknown--"}</strong></div>
+            <div><span>Model version</span><strong>{device?.modelVersion ?? "Unknown--"}</strong></div>
             <div><span>Model loaded</span><strong>{device ? (device.modelLoaded ? "Yes" : "No") : "Unknown"}</strong></div>
             <div><span>Inference readiness</span><strong>{device ? (device.inferenceReady ? "Ready" : "Not ready") : "Unknown"}</strong></div>
             <div><span>Last heartbeat</span><strong>{device?.lastSeen ? new Date(device.lastSeen).toLocaleString() : "Never received"}</strong></div>
