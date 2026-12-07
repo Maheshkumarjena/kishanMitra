@@ -3,7 +3,7 @@ import { ApiError, errorResponse, esp32OfflineResponse, rateLimitResponse, reque
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const offline = esp32OfflineResponse();
+  const offline = await esp32OfflineResponse();
   if (offline) return offline;
 
   const limited = rateLimitResponse(request);

@@ -64,16 +64,40 @@ export function errorResponse(error: unknown): Response {
 
 const esp32OfflineMessage = "OpenAI features are unavailable until the ESP32 sends a fresh heartbeat.";
 
-export function esp32OfflineResponse(): Response | null {
-  if (isESP32Online()) return null;
+export async function esp32OfflineResponse(): Promise<Response | null> {
+  try {
+    if (await isESP32Online()) return null;
+  } catch (error) {
+    console.error("Could not read ESP32 status before AI request:", error);
+    return Response.json(
+      {
+        error: "Device status is temporarily unavailable. Check the configured status database.",
+        code: "DEVICE_STATUS_UNAVAILABLE",
+      },
+      { status: 503 },
+    );
+  }
+
   return Response.json(
     { error: esp32OfflineMessage, code: "ESP32_OFFLINE" },
     { status: 503 },
   );
 }
 
-export function requireESP32Online(): void {
-  if (!isESP32Online()) {
+export async function requireESP32Online(): Promise<void> {
+  let online: boolean;
+  try {
+    online = await isESP32Online();
+  } catch (error) {
+    console.error("Could not verify ESP32 status before OpenAI request:", error);
+    throw new ApiError(
+      503,
+      "Device status is temporarily unavailable. Check the configured status database.",
+      "DEVICE_STATUS_UNAVAILABLE",
+    );
+  }
+
+  if (!online) {
     throw new ApiError(503, esp32OfflineMessage, "ESP32_OFFLINE");
   }
 }
@@ -82,7 +106,7 @@ export async function requestOpenAI(
   messages: OpenAIMessage[],
   options: { model?: string; json?: boolean; maxCompletionTokens?: number } = {},
 ): Promise<string> {
-  requireESP32Online();
+  await requireESP32Online();
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
     throw new ApiError(503, "OpenAI is not configured. Add OPENAI_API_KEY to the server environment.");

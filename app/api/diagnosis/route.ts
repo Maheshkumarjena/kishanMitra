@@ -6,7 +6,7 @@ const maxImageBytes = 12 * 1024 * 1024;
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export async function POST(request: Request) {
-  const offline = esp32OfflineResponse();
+  const offline = await esp32OfflineResponse();
   if (offline) return offline;
 
   const limited = rateLimitResponse(request);

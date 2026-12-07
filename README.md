@@ -7,7 +7,7 @@ npm install
 npm run dev
 ```
 
-Copy `.env.example` to `.env.local` and set the required `OPENAI_API_KEY`, `OPENWEATHER_API_KEY`, and `DEVICE_TOKEN`. All secrets are server-side; never put them in `NEXT_PUBLIC_*` variables. The app and its API routes run together; there is no separate API server to deploy.
+Copy `.env.example` to `.env.local` and set `OPENAI_API_KEY`, `OPENWEATHER_API_KEY`, `DEVICE_TOKEN`, and `DATABASE_URL`. `DATABASE_URL` must be a pooled connection string from your PostgreSQL provider. All secrets are server-side; never put them in `NEXT_PUBLIC_*` variables. The app and its API routes run together; there is no separate API server to deploy.
 
 ## Integrations
 
@@ -17,6 +17,7 @@ Copy `.env.example` to `.env.local` and set the required `OPENAI_API_KEY`, `OPEN
 - `OPENWEATHER_API_KEY`: private OpenWeather API key used by the server-side weather route.
 - `OPENWEATHER_CITY`: city query for OpenWeather. Defaults to `Sambalpur,IN`.
 - `DEVICE_TOKEN`: required server-side bearer token used to authenticate ESP32 heartbeats.
+- `DATABASE_URL`: pooled PostgreSQL connection string used to share and persist ESP32 heartbeat status across Vercel instances.
 
 Mitra, Advisory, and Diagnose use the same-origin Next.js route handlers `/api/assistant`, `/api/advisory`, and `/api/diagnosis`; weather uses `/api/weather`. All OpenAI calls are blocked with HTTP 503 and `ESP32_OFFLINE` unless the backend sees a heartbeat from the device within the last 90 seconds. Diagnose sends the selected image from the browser to the Next.js API, which calls OpenAI vision. No image is sent to the ESP32, and ESP32 inference or diagnosis-job polling is not implemented. Diagnosis output is qualitative and does not report a calibrated confidence percentage. Weather uses OpenWeather's geocoding, current weather, and five-day/three-hour forecast APIs; the OpenWeather key remains server-side.
 
@@ -24,11 +25,15 @@ The API routes validate input and apply an in-memory per-IP request limit. Deplo
 
 ## ESP32 heartbeat prototype
 
-The fixed prototype device is `KM-ESP32-001` (ESP32-S3 N16R8). For the supplied firmware, set `API_BASE_URL` to `https://kishan-mitra-pi.vercel.app`; it posts JSON every 30 seconds to `POST /api/device/heartbeat` using `Authorization: Bearer <DEVICE_TOKEN>` and an `X-Device-ID` header. The payload must include `deviceId`, `status` (`online`), `firmwareVersion`, `modelVersion`, `modelLoaded`, `inferenceReady`, `freeHeap`, `freePsram`, and `rssi`. Set `DEVICE_TOKEN` in the server environment and use the exact same newly generated token in firmware. `GET /api/device/status` returns the latest accepted heartbeat; the frontend refreshes it every five seconds and considers it online for less than 90 seconds after `lastSeen`.
+The fixed prototype device is `KM-ESP32-001` (ESP32-S3 N16R8). The Arduino sketch is in `firmware/KisanMitraESP32`. Copy `secrets.example.h` to `secrets.h`, replace its placeholders with your rotated hotspot credentials and device token, and upload the sketch. `secrets.h` is ignored by Git. The sketch targets `https://kishan-mitra-pi.vercel.app` and posts JSON every 30 seconds to `POST /api/device/heartbeat` using `Authorization: Bearer <DEVICE_TOKEN>` and an `X-Device-ID` header. It normalizes the base URL to avoid an extra slash in the endpoint. The payload includes `deviceId`, `status` (`online`), `firmwareVersion`, `modelVersion`, `modelLoaded`, `inferenceReady`, `freeHeap`, `freePsram`, and `rssi`. Set `DEVICE_TOKEN` in the Vercel server environment and use the exact same newly generated token in `secrets.h`. `GET /api/device/status` reads the latest heartbeat from PostgreSQL; the frontend refreshes it every five seconds and considers it online for less than 90 seconds after `lastSeen`.
 
-**Vercel limitation:** device state is held only in server-process memory. Vercel may route heartbeat, status, and AI requests to different instances, and instances may restart. Therefore a heartbeat accepted by one instance may not be visible to another, and status is not durable or reliable in production. This implementation is prototype-only and does not claim reliable cross-instance connectivity.
+Open the sketch in Arduino IDE, install ArduinoJson 7.x, select the ESP32-S3 board, then open Serial Monitor at 115200 baud. A successful heartbeat prints HTTP status `200` and `Heartbeat accepted by the backend.` Error responses are printed for troubleshooting; do not share screenshots that show Wi-Fi passwords or tokens.
 
-The firmware text supplied for this project includes a Wi-Fi password and bearer token; treat both as exposed and rotate them before use. Its `INSECURE_TLS_TEST_ONLY` setting disables certificate verification. Keep that only for isolated testing; configure CA certificate validation for production HTTPS.
+Apply `database/schema.sql` once in your PostgreSQL provider's SQL console. Set the provider's pooled connection string as `DATABASE_URL` in local `.env` and Vercel's Production environment, then redeploy. The heartbeat, status, and OpenAI routes all use this shared database; if it is unavailable or not configured, they fail closed with HTTP 503 rather than claiming the device is offline or online without checking.
+
+The database-backed status is shared across Vercel instances and survives function restarts. The application uses the `postgres` Node.js driver and raw SQL; Prisma is not required.
+
+The Wi-Fi password and bearer token previously shared for this project are exposed; rotate both before use. The sketch's `INSECURE_TLS_TEST_ONLY` setting disables certificate verification. Keep that only for isolated testing; configure CA certificate validation for production HTTPS.
 
 The weather route returns `location`, `current` (`temperature`, `feelsLike`, `high`, `low`, `humidity`, `windSpeed`, `rainChance`, `condition`), and five forecast entries (`day`, `date`, `high`, `low`, `rainChance`, `condition`). Forecast condition values are `rain`, `sun`, or `cloud`. If OpenWeather is unavailable or the key is missing/invalid, the UI shows an error instead of presenting sample values as live.
 

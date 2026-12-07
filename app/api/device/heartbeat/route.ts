@@ -2,19 +2,25 @@ import { timingSafeEqual } from "node:crypto";
 import { isRecord } from "@/lib/openai";
 import {
   ESP32_DEVICE_ID,
-  getESP32Status,
   recordESP32Heartbeat,
 } from "@/lib/device-status";
 
 export const runtime = "nodejs";
 
 function jsonError(status: number, code: string, message: string): Response {
+  console.warn("[device-heartbeat] Request rejected", { status, code });
+  console.info("[device-heartbeat] Response sent", { status, code });
   return Response.json({ error: message, code }, { status });
 }
 
 export async function POST(request: Request) {
+  console.info("[device-heartbeat] Request received", {
+    receivedAt: new Date().toISOString(),
+  });
+
   const expectedToken = process.env.DEVICE_TOKEN?.trim();
   if (!expectedToken) {
+    console.error("[device-heartbeat] DEVICE_TOKEN is not configured.");
     return jsonError(
       503,
       "DEVICE_TOKEN_NOT_CONFIGURED",
@@ -79,15 +85,34 @@ export async function POST(request: Request) {
     return jsonError(400, "INVALID_HEARTBEAT", "Heartbeat fields are missing or invalid.");
   }
 
-  recordESP32Heartbeat({
-    deviceId: ESP32_DEVICE_ID,
-    firmwareVersion: body.firmwareVersion,
-    modelVersion: body.modelVersion,
-    modelLoaded: body.modelLoaded,
-    inferenceReady: body.inferenceReady,
-    freeHeap: body.freeHeap,
-    freePsram: body.freePsram,
-    rssi: body.rssi,
-  });
-  return Response.json({ ok: true, device: getESP32Status() });
+  try {
+    const device = await recordESP32Heartbeat({
+      deviceId: ESP32_DEVICE_ID,
+      firmwareVersion: body.firmwareVersion,
+      modelVersion: body.modelVersion,
+      modelLoaded: body.modelLoaded,
+      inferenceReady: body.inferenceReady,
+      freeHeap: body.freeHeap,
+      freePsram: body.freePsram,
+      rssi: body.rssi,
+    });
+    console.info("[device-heartbeat] Heartbeat stored", {
+      deviceId: device.deviceId,
+      firmwareVersion: device.firmwareVersion,
+      lastSeen: device.lastSeen,
+    });
+    console.info("[device-heartbeat] Response sent", {
+      status: 200,
+      code: "OK",
+      deviceId: device.deviceId,
+    });
+    return Response.json({ ok: true, device });
+  } catch (error) {
+    console.error("Could not persist ESP32 heartbeat:", error);
+    return jsonError(
+      503,
+      "DEVICE_STATUS_UNAVAILABLE",
+      "Heartbeat storage is unavailable. Check DATABASE_URL and the database schema.",
+    );
+  }
 }

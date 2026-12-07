@@ -13,7 +13,7 @@ function getNumber(body: Record<string, unknown>, field: (typeof fields)[number]
 }
 
 export async function POST(request: Request) {
-  const offline = esp32OfflineResponse();
+  const offline = await esp32OfflineResponse();
   if (offline) return offline;
 
   const limited = rateLimitResponse(request);
