@@ -1,69 +1,118 @@
-import { timingSafeEqual } from "node:crypto";
+
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { isRecord } from "@/lib/openai";
-import {
-  ESP32_DEVICE_ID,
-  recordESP32Heartbeat,
-} from "@/lib/device-status";
+import { recordESP32Heartbeat } from "@/lib/device-status";
 
 export const runtime = "nodejs";
 
-function jsonError(status: number, code: string, message: string): Response {
-  return Response.json({ error: message, code }, { status });
+// ==========================================
+// DEVICE CONFIGURATION
+// ==========================================
+
+const DEVICE_CONFIG = {
+  DEVICE_ID: "KM-ESP32-001",
+  FIRMWARE_VERSION: "1.0.0",
+  MODEL_VERSION: "not-deployed",
+};
+
+// ==========================================
+// RESPONSE HELPER
+// ==========================================
+
+function jsonError(
+  status: number,
+  code: string,
+  message: string
+) {
+  return Response.json(
+    { ok: false, error: message, code },
+    { status }
+  );
 }
 
+// ==========================================
+// POST HEARTBEAT
+// ==========================================
+
 export async function POST(request: Request) {
-  const expectedToken = "eb7c91c82082fa91c68c89104546aa79c97025f0c32ea07f0cfaf01244b983e3";
-  // const backdoorToken ="eb7c91c82082fa91c68c89104546aa79c97025f0c32ea07f0cfaf01244b983e3";
-;
-  if (!expectedToken ) {
+  const requestId = randomUUID();
+
+  console.info("[device-heartbeat]", {
+    requestId,
+    step: "request_received",
+  });
+
+  // 1. AUTHENTICATION
+
+  const expectedToken = process.env.DEVICE_TOKEN?.trim();
+  if (!expectedToken) {
     return jsonError(
       503,
-      "DEVICE_TOKEN_NOT_CONFIGURED",
-      "Device heartbeat authentication is not configured.",
+      "DEVICE_AUTH_NOT_CONFIGURED",
+      "Device authentication is not configured on the server."
     );
   }
 
   const authorization = request.headers.get("authorization") ?? "";
-  const providedToken = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  const bearerMatch = /^Bearer\s+(.+)$/i.exec(authorization);
+  const providedToken = bearerMatch?.[1]?.trim() ?? "";
+
   const expectedBytes = Buffer.from(expectedToken);
   const providedBytes = Buffer.from(providedToken);
+
   if (
     expectedBytes.length !== providedBytes.length ||
     !timingSafeEqual(expectedBytes, providedBytes)
   ) {
-    return jsonError(401, "UNAUTHORIZED", "Device authentication failed.");
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonError(400, "INVALID_HEARTBEAT", "Heartbeat body must be valid JSON.");
-  }
-  if (!isRecord(body)) {
-    return jsonError(400, "INVALID_HEARTBEAT", "Heartbeat body must be a JSON object.");
-  }
-
-  const deviceHeader = request.headers.get("x-device-id");
-  if (
-    body.deviceId !== ESP32_DEVICE_ID ||
-    (deviceHeader !== null && deviceHeader !== ESP32_DEVICE_ID)
-  ) {
     return jsonError(
-      403,
-      "DEVICE_ID_MISMATCH",
-      "Heartbeat device ID is not recognized.",
+      401,
+      "UNAUTHORIZED",
+      "Invalid device authentication."
     );
   }
 
+  // 2. PARSE REQUEST
+
+  let body: unknown;
+
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(
+      400,
+      "INVALID_JSON",
+      "Invalid JSON body."
+    );
+  }
+
+  if (!isRecord(body)) {
+    return jsonError(
+      400,
+      "INVALID_BODY",
+      "Request body must be an object."
+    );
+  }
+
+  // 3. VALIDATE DEVICE ID
+
+  const deviceId =
+    body.deviceId ??
+    request.headers.get("X-Device-ID");
+
+  if (deviceId !== DEVICE_CONFIG.DEVICE_ID) {
+    return jsonError(
+      403,
+      "INVALID_DEVICE",
+      "Device ID does not match."
+    );
+  }
+
+  // 4. VALIDATE PAYLOAD
+
   if (
     body.status !== "online" ||
-    typeof body.firmwareVersion !== "string" ||
-    !body.firmwareVersion.trim() ||
-    body.firmwareVersion.length > 64 ||
-    typeof body.modelVersion !== "string" ||
-    !body.modelVersion.trim() ||
-    body.modelVersion.length > 64 ||
+    body.firmwareVersion !== DEVICE_CONFIG.FIRMWARE_VERSION ||
+    body.modelVersion !== DEVICE_CONFIG.MODEL_VERSION ||
     typeof body.modelLoaded !== "boolean" ||
     typeof body.inferenceReady !== "boolean" ||
     typeof body.freeHeap !== "number" ||
@@ -77,27 +126,35 @@ export async function POST(request: Request) {
     body.rssi < -127 ||
     body.rssi > 0
   ) {
-    return jsonError(400, "INVALID_HEARTBEAT", "Heartbeat fields are missing or invalid.");
-  }
-
-  try {
-    const device = await recordESP32Heartbeat({
-      deviceId: ESP32_DEVICE_ID,
-      firmwareVersion: body.firmwareVersion,
-      modelVersion: body.modelVersion,
-      modelLoaded: body.modelLoaded,
-      inferenceReady: body.inferenceReady,
-      freeHeap: body.freeHeap,
-      freePsram: body.freePsram,
-      rssi: body.rssi,
-    });
-    return Response.json({ ok: true, device });
-  } catch (error) {
-    console.error("Could not persist ESP32 heartbeat:", error);
     return jsonError(
-      503,
-      "DEVICE_STATUS_UNAVAILABLE",
-      "Heartbeat storage is unavailable. Check DATABASE_URL and the database schema.",
+      400,
+      "INVALID_HEARTBEAT",
+      "Invalid heartbeat fields."
     );
   }
+
+  // 5. UPDATE PROCESS MEMORY
+  const device = recordESP32Heartbeat({
+    deviceId: DEVICE_CONFIG.DEVICE_ID,
+    firmwareVersion: DEVICE_CONFIG.FIRMWARE_VERSION,
+    modelVersion: DEVICE_CONFIG.MODEL_VERSION,
+    modelLoaded: body.modelLoaded,
+    inferenceReady: body.inferenceReady,
+    freeHeap: body.freeHeap,
+    freePsram: body.freePsram,
+    rssi: body.rssi,
+  });
+
+  console.info("[device-heartbeat]", {
+    requestId,
+    step: "heartbeat_accepted",
+    deviceId: device.deviceId,
+    lastSeen: device.lastSeen,
+  });
+
+  return Response.json({
+    ok: true,
+    message: "ESP32 heartbeat received successfully.",
+    device,
+  });
 }
